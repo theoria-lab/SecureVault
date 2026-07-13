@@ -1,0 +1,49 @@
+# SecureVault — local dev stack: API + PostgreSQL, one command to run.
+#
+#   docker-compose up --build
+#
+# Zero manual DB steps: the db service has a healthcheck, the api waits until it
+# is healthy, then runs `alembic upgrade head` before uvicorn (§9 Step 7).
+#
+# The env values below are OBVIOUS dev-only placeholders (not real secrets) so
+# the stack boots with no extra setup. Override them for any real deployment.
+# SECRET_KEY and JWT_SECRET_KEY are intentionally DISTINCT (§2/§7, SECURITY.md).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: securevault
+      POSTGRES_PASSWORD: securevault_dev_pw
+      POSTGRES_DB: securevault
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U securevault -d securevault"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build: .
+    # §9 Step 7: run migrations to head, THEN serve. Schema is owned by Alembic.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Secrets + config load from .env (git-ignored). The inline DATABASE_URL
+    # below overrides .env to reach the compose "db" service (the .env value
+    # uses localhost, which is for host-side runs).
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg2://securevault:securevault_dev_pw@db:5432/securevault
+      COOKIE_SECURE: "false"
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

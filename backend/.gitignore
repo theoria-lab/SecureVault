@@ -1,0 +1,26 @@
+# Secrets — never commit (SECURITY.md)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local Postgres data dir used for host-side test runs (see scripts)
+.localpg/
+
+# Dev-only local file uploads (§9 Step 9) — never commit
+/storage/
+
+# OS / editor
+.DS_Store
+Thumbs.db

@@ -1,0 +1,449 @@
+openapi: 3.0.3
+info:
+  title: SecureVault DRM API
+  description: >
+    API contract for the SecureVault licensing platform. This is the formal,
+    importable version of IMPLEMENTATION_PLAN.md §5 and §13. Reflects the
+    as-built system through Step 7 (Alembic) plus the §13.4 admin-hardening
+    pass — treat this file as the source of truth for request/response shapes.
+  version: "1.1.0"
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error_code, message]
+      properties:
+        error_code:
+          type: string
+          enum:
+            - INVALID_KEY
+            - HWID_MISMATCH
+            - USES_EXHAUSTED
+            - KEY_REVOKED
+            - TOKEN_EXPIRED
+            - FILE_IO_ERROR
+            - DECRYPTION_FAILED
+            - UNAUTHORIZED
+            - VALIDATION_ERROR
+            - RATE_LIMITED
+            - SELLER_OUT_OF_CREDITS
+        message:
+          type: string
+          description: Human-readable, safe to show directly in the UI.
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+        totp_code: { type: string, description: "One-time TOTP code. Required (and validated) only when the account being logged into is admin-role (§13.4, as built); ignored for buyer/seller. Every admin-login failure — wrong password, wrong/missing TOTP, no configured secret — returns the identical generic 401, so the failing factor is never observable to the caller." }
+
+    AuthResponse:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, example: bearer }
+        expires_in: { type: integer, example: 1800, description: "1800 (30 min) for buyer/seller; 900 (15 min) for admin accounts, as built (§13.4 item 3)." }
+
+    FileListing:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        price: { type: number, format: float }
+        default_uses_per_key: { type: integer }
+        seller_id: { type: string, format: uuid }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    LicenseKeySummary:
+      type: object
+      properties:
+        key_string: { type: string, example: "SV-7F2A-9K1D-3M8Q-XZ01" }
+        file_id: { type: string, format: uuid }
+        uses_remaining: { type: integer }
+        status: { type: string, enum: [active, exhausted, revoked] }
+        issued_at: { type: string, format: date-time }
+
+    VerifyRequest:
+      type: object
+      required: [key_string, file_id, hwid_hash]
+      properties:
+        key_string: { type: string }
+        file_id: { type: string, format: uuid, description: "Must match the file this license key was issued for — enforced server-side (as built, Step 3 follow-up fix); a mismatch returns 404 INVALID_KEY, identical to a nonexistent key, so a valid key can't be used to enumerate file_ids." }
+        hwid_hash: { type: string }
+
+    VerifyResponse:
+      type: object
+      properties:
+        decrypt_token: { type: string, format: uuid }
+        decryption_key_material: { type: string, description: "As built: the file's raw encryption_passkey directly (§11.3) — not a KDF-derived value, since the current XOR cipher has no derivation step." }
+        expires_at: { type: string, format: date-time }
+        uses_remaining: { type: integer }
+
+    ConfirmDecryptRequest:
+      type: object
+      required: [decrypt_token]
+      properties:
+        decrypt_token: { type: string, format: uuid }
+
+    AuditLogEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        ip_address: { type: string }
+        hwid_hash: { type: string, nullable: true }
+        action: { type: string, enum: [verify_attempt, decrypt_confirmed] }
+        result: { type: string, enum: [success, invalid_key, hwid_mismatch, exhausted, expired, revoked] }
+        created_at: { type: string, format: date-time }
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        "200":
+          description: OK
+
+  /auth/register:
+    post:
+      summary: Register a new user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /auth/login:
+    post:
+      summary: Log in
+      description: >
+        As built: rate-limited at 5 attempts/15min/IP for buyer/seller accounts,
+        3 attempts/15min/IP for admin accounts specifically (separate bucket,
+        §13.4 item 6). Admin logins additionally require totp_code and do NOT
+        receive a refresh cookie (§13.4 item 3) — only buyer/seller logins do.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          description: Invalid credentials (or, for an admin account, a missing/wrong TOTP code — indistinguishable from a wrong password by design)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: Rate limited (error_code RATE_LIMITED)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /auth/refresh:
+    post:
+      summary: Refresh an access token using the httpOnly refresh cookie
+      description: >
+        As built: admin-role users are rejected here even if somehow presenting
+        a valid refresh cookie (defense-in-depth backstop) — admins never
+        receive a refresh cookie in the first place, since admin logins don't
+        set one (§13.4 item 3).
+      security: []
+      responses:
+        "200":
+          description: New access token issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          description: Missing/invalid refresh cookie, or the underlying user is admin-role
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /seller/files:
+    get:
+      summary: List the current seller's uploaded files
+      responses:
+        "200":
+          description: List of files
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FileListing" }
+    post:
+      summary: Register metadata for an already-encrypted, already-uploaded file (§13.2)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, price, storage_key, declared_hash]
+              properties:
+                title: { type: string }
+                price: { type: number }
+                storage_key: { type: string }
+                declared_hash: { type: string }
+      responses:
+        "201":
+          description: File listing created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileListing" }
+
+  /seller/upload-url:
+    post:
+      summary: Get a pre-signed URL for direct-to-storage upload (§13.2)
+      responses:
+        "200":
+          description: Pre-signed URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_url: { type: string }
+                  storage_key: { type: string }
+
+  /seller/keys-remaining:
+    get:
+      summary: Seller's current key-credit balance
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys_remaining: { type: integer }
+
+  /seller/buy-pack:
+    post:
+      summary: Purchase more key credits — returns a Razorpay order to open checkout with
+      responses:
+        "200":
+          description: Razorpay order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  razorpay_order_id: { type: string }
+                  amount: { type: number }
+
+  /buyer/marketplace:
+    get:
+      summary: Public, paginated file listings
+      security: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+      responses:
+        "200":
+          description: Listings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FileListing" }
+
+  /buyer/marketplace/{file_id}:
+    get:
+      summary: Single listing detail
+      security: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Listing detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileListing" }
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /buyer/purchase:
+    post:
+      summary: Purchase a license key for a file — returns a Razorpay order
+      description: >
+        As built (Steps 5-6): can fail with 409 SELLER_OUT_OF_CREDITS if the
+        seller has no key-credits remaining. Known accepted limitation
+        (IMPLEMENTATION_PLAN.md §9/§10): there is a TOCTOU gap between this
+        check and the actual credit decrement at webhook-capture time — two
+        near-simultaneous genuine purchases against a seller with exactly 1
+        credit could both succeed. Deliberately deferred, not yet fixed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Razorpay order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  razorpay_order_id: { type: string }
+                  amount: { type: number }
+        "409":
+          description: Seller has no key-credits remaining (error_code SELLER_OUT_OF_CREDITS)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /buyer/my-keys:
+    get:
+      summary: The current buyer's purchased license keys
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LicenseKeySummary" }
+
+  /license/verify:
+    post:
+      summary: Verify a license key and receive a one-time decrypt token (§5, core flow)
+      description: >
+        Keyless by design (§5) — authenticated by key_string + hwid_hash in the
+        request body, not a user JWT. security is explicitly overridden to
+        empty below; do not add bearerAuth to this endpoint. As built, this is
+        the most heavily tested endpoint in the system (test_key_race_condition.py
+        + test_license_verify.py) — treat any change here as high-risk.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerifyRequest" }
+      responses:
+        "200":
+          description: Verified — decrypt token issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerifyResponse" }
+        "403":
+          description: Verification failed (see error_code — HWID_MISMATCH, USES_EXHAUSTED, or KEY_REVOKED)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Key not found, OR a valid key with a mismatched file_id (both return identical INVALID_KEY — see VerifyRequest.file_id description)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /license/confirm-decrypt:
+    post:
+      summary: Confirm a successful client-side decryption (§5)
+      description: >
+        Keyless by design (§5) — authenticated by possession of the single-use
+        decrypt_token from /license/verify, not a user JWT.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmDecryptRequest" }
+      responses:
+        "200":
+          description: Confirmed
+        "410":
+          description: Token expired, already consumed, or unknown (error_code TOKEN_EXPIRED in all three cases)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /admin/disputes/{key_string}:
+    get:
+      summary: Full audit trail for a given license key — the dispute-resolution proof screen (§13.4)
+      description: >
+        As built: requires get_current_admin (role check against the DB user,
+        not the JWT claim) AND, if ADMIN_IP_ALLOWLIST is configured, the
+        caller's real TCP peer IP must be in the allowlist (403 otherwise —
+        indistinguishable from a role failure in status code, both use
+        error_code UNAUTHORIZED). Every call to this endpoint — including ones
+        that 404 — writes one row to admin_action_logs via record_admin_action().
+        A key_string that only ever appears as a failed attempt (never a real
+        license key) returns 404; a real key's trail correctly includes its own
+        file_id-mismatch attempts.
+      parameters:
+        - name: key_string
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ordered audit trail (created_at ascending, id as tiebreaker), empty array if the key exists but has no history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditLogEntry" }
+        "403":
+          description: Not an admin, or caller's IP is outside ADMIN_IP_ALLOWLIST when one is configured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No license key found for that key_string (error_code INVALID_KEY — no dedicated NOT_FOUND code exists)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
