@@ -1,4 +1,9 @@
-"""Step 6 — POST /seller/buy-pack + key-pack/file webhook credit effects."""
+"""Step 6 — POST /seller/buy-pack (tiered packs) + key-pack/file webhook effects.
+
+Covers the tiered key-pack catalog, that each tier grants exactly its credits on
+capture (Starter=5, Value=12), that an unknown pack is rejected, and that a file
+purchase still mints exactly one license key and consumes a seller credit.
+"""
 
 from __future__ import annotations
 
@@ -42,44 +47,84 @@ def _capture(order_id):
         "payload": {"payment": {"entity": {
             "id": f"pay_{uuid.uuid4().hex[:12]}",
             "order_id": order_id,
-            "amount": 49900,
             "status": "captured",
         }}},
     }
+
+
+def test_key_packs_catalog_lists_both_tiers(client):
+    r = client.get("/seller/key-packs")
+    assert r.status_code == 200, r.text
+    packs = {p["id"]: p for p in r.json()}
+    assert packs["starter"]["credits"] == 5
+    assert packs["starter"]["price"] == 299.0
+    assert packs["value"]["credits"] == 12
+    assert packs["value"]["price"] == 550.0
+
+
+def test_buy_pack_unknown_pack_rejected(client):
+    headers, _uid = _register_user(client)
+    r = client.post("/seller/buy-pack", headers=headers, json={"pack_id": "nope"})
+    assert r.status_code == 400
+    assert r.json()["error_code"] == "VALIDATION_ERROR"
 
 
 def test_buy_pack_creates_keypack_transaction(client, monkeypatch):
     order = f"order_pack_{uuid.uuid4().hex[:10]}"
     monkeypatch.setattr(payment_service, "create_order", lambda amount, receipt: order)
     headers, uid = _register_user(client)
-    r = client.post("/seller/buy-pack", headers=headers)
+    r = client.post("/seller/buy-pack", headers=headers, json={"pack_id": "starter"})
     assert r.status_code == 200, r.text
-    assert r.json()["razorpay_order_id"] == order
-    assert r.json()["amount"] == float(settings.KEY_PACK_PRICE)
+    body = r.json()
+    assert body["razorpay_order_id"] == order
+    assert body["amount"] == 299.0
+    assert body["credits"] == 5
+    assert body["pack_id"] == "starter"
     db = SessionLocal()
     try:
-        txn = db.execute(select(Transaction).where(Transaction.razorpay_order_id == order)).scalar_one()
+        txn = db.execute(
+            select(Transaction).where(Transaction.razorpay_order_id == order)
+        ).scalar_one()
         assert txn.file_id is None
         assert txn.buyer_id == uid
+        assert txn.credits_granted == 5
         assert txn.status == TransactionStatus.created
     finally:
         db.close()
 
 
-def test_keypack_webhook_tops_up_credits_no_key(client, monkeypatch):
+def _buy_and_capture(client, monkeypatch, pack_id):
     order = f"order_pack_{uuid.uuid4().hex[:10]}"
     monkeypatch.setattr(payment_service, "create_order", lambda amount, receipt: order)
     headers, uid = _register_user(client)
-    assert client.post("/seller/buy-pack", headers=headers).status_code == 200
+    assert (
+        client.post("/seller/buy-pack", headers=headers, json={"pack_id": pack_id}).status_code
+        == 200
+    )
     raw = json.dumps(_capture(order)).encode()
     r = client.post("/payment/webhook", content=raw, headers={"X-Razorpay-Signature": _sign(raw)})
     assert r.status_code == 200
+    return uid
+
+
+def test_starter_pack_webhook_grants_5_credits(client, monkeypatch):
+    uid = _buy_and_capture(client, monkeypatch, "starter")
     db = SessionLocal()
     try:
-        user = db.get(User, uid)
-        assert user.keys_remaining == settings.KEY_PACK_SIZE
-        n = db.execute(select(func.count()).select_from(LicenseKey).where(LicenseKey.buyer_id == uid)).scalar_one()
-        assert n == 0
+        assert db.get(User, uid).keys_remaining == 5
+        n = db.execute(
+            select(func.count()).select_from(LicenseKey).where(LicenseKey.buyer_id == uid)
+        ).scalar_one()
+        assert n == 0  # a pack tops up credits; it does not mint a license key
+    finally:
+        db.close()
+
+
+def test_value_pack_webhook_grants_12_credits(client, monkeypatch):
+    uid = _buy_and_capture(client, monkeypatch, "value")
+    db = SessionLocal()
+    try:
+        assert db.get(User, uid).keys_remaining == 12
     finally:
         db.close()
 

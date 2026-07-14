@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.exceptions import APIException
 from app.models.encrypted_file import EncryptedFile
 from app.models.license_key import KeyStatus, LicenseKey
 from app.models.transaction import Transaction, TransactionStatus
@@ -34,7 +35,18 @@ def _client() -> "razorpay.Client":
 
 
 def create_order(amount: int, receipt: str) -> str:
-    """Create a Razorpay order (``amount`` in paise) and return its order id."""
+    """Create a Razorpay order (``amount`` in paise) and return its order id.
+
+    If Razorpay keys aren't configured yet, fail with a clean, explicit 503
+    instead of leaking a raw Razorpay client exception — so the UI can tell the
+    user payments aren't set up rather than showing a generic 500.
+    """
+    if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
+        raise APIException(
+            status_code=503,
+            error_code="VALIDATION_ERROR",
+            message="Payments are not configured yet. Add Razorpay API keys to enable checkout.",
+        )
     order = _client().order.create(
         {
             "amount": int(amount),
@@ -90,12 +102,13 @@ def handle_payment_captured(payload: dict) -> dict:
         txn.razorpay_payment_id = payment_id
 
         if txn.file_id is None:
-            # Key-pack purchase: top up the purchasing user's prepaid credit pool.
+            # Key-pack purchase: top up the purchasing user's prepaid credit pool
+            # by the credits persisted on the transaction at buy-pack time.
             buyer = db.execute(
                 select(User).where(User.id == txn.buyer_id).with_for_update()
             ).scalar_one_or_none()
             if buyer is not None:
-                buyer.keys_remaining += settings.KEY_PACK_SIZE
+                buyer.keys_remaining += txn.credits_granted or 0
         else:
             # File purchase: mint one license key and consume 1 credit from the
             # file's seller (floor at 0 — defense in depth; pre-check gates it).
@@ -104,7 +117,11 @@ def handle_payment_captured(payload: dict) -> dict:
                 key_string=key_service.generate_unique_key_string(db),
                 file_id=txn.file_id,
                 buyer_id=txn.buyer_id,
-                uses_remaining=file.default_uses_per_key if file is not None else 3,
+                uses_remaining=(
+                    file.default_uses_per_key
+                    if file is not None
+                    else settings.DEFAULT_USES_PER_KEY
+                ),
                 status=KeyStatus.active,
             )
             db.add(key)

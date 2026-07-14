@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import KEY_PACKS, KEY_PACKS_BY_ID, settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.exceptions import APIException, ErrorCode
@@ -24,9 +24,11 @@ from app.models.encrypted_file import EncryptedFile
 from app.models.transaction import Transaction, TransactionStatus
 from app.models.user import User
 from app.schemas.seller import (
+    BuyPackRequest,
     BuyPackResponse,
     FileCreateRequest,
     FileListingResponse,
+    KeyPackOption,
     KeysRemainingResponse,
     UploadUrlResponse,
 )
@@ -77,27 +79,50 @@ def create_file(
 
 
 
+@router.get("/key-packs", response_model=list[KeyPackOption])
+def key_packs() -> list[KeyPackOption]:
+    # Catalog of purchasable key-pack tiers (§9 Step 6). Auth not required — it
+    # is a public price list the seller UI renders before checkout.
+    return [
+        KeyPackOption(id=p.id, label=p.label, credits=p.credits, price=float(p.price))
+        for p in KEY_PACKS
+    ]
+
+
 @router.post("/buy-pack", response_model=BuyPackResponse)
 def buy_pack(
+    payload: BuyPackRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BuyPackResponse:
-    # Prepaid credit top-up (§9 Step 6). buyer_id = the purchasing user's own id;
-    # file_id is NULL (per §4). The webhook grants settings.KEY_PACK_SIZE credits
-    # to this user on payment capture.
-    amount_paise = int(settings.KEY_PACK_PRICE * 100)
+    # Prepaid credit top-up (§9 Step 6). The chosen pack fixes both the charge
+    # and the credits granted on capture; buyer_id = the purchasing user, file_id
+    # is NULL (per §4). credits_granted is persisted so the webhook grants exactly
+    # this pack's credits regardless of any later catalog/price change.
+    pack = KEY_PACKS_BY_ID.get(payload.pack_id)
+    if pack is None:
+        raise APIException(
+            status_code=400,
+            error_code=ErrorCode.VALIDATION_ERROR.value,
+            message="Unknown key pack.",
+        )
+    amount_paise = int(pack.price * 100)
     order_id = payment_service.create_order(amount_paise, f"pack_{secrets.token_hex(8)}")
     txn = Transaction(
         buyer_id=current_user.id,
         file_id=None,
-        amount=settings.KEY_PACK_PRICE,
+        amount=pack.price,
+        credits_granted=pack.credits,
         status=TransactionStatus.created,
         razorpay_order_id=order_id,
     )
     db.add(txn)
     db.commit()
     return BuyPackResponse(
-        razorpay_order_id=order_id, amount=float(settings.KEY_PACK_PRICE)
+        razorpay_order_id=order_id,
+        amount=float(pack.price),
+        credits=pack.credits,
+        pack_id=pack.id,
     )
 
 

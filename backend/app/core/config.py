@@ -7,6 +7,7 @@ Per IMPLEMENTATION_PLAN.md §2 and §7 (and SECURITY.md), ``SECRET_KEY`` and
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from pydantic import model_validator
@@ -72,9 +73,10 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = "dev-only-razorpay-webhook-secret-change-me"
 
-    # --- Seller key-pack (§9 Step 6) — prepaid credit model ----------------
-    KEY_PACK_SIZE: int = 50  # credits granted per key-pack purchase
-    KEY_PACK_PRICE: Decimal = Decimal("499.00")  # INR for one 50-credit pack
+    # --- License keys (§9 Step 6) -------------------------------------------
+    # How many decrypt uses each issued license key grants. The purchasable
+    # key-pack catalog itself is the module-level KEY_PACKS below.
+    DEFAULT_USES_PER_KEY: int = 3  # decrypts allowed per license key
 
     # --- Fraud detection (§9 Step 8) — detection-only monitoring hook -------
     FRAUD_DISTINCT_IP_THRESHOLD: int = 5  # flag a key hit from >= N distinct IPs
@@ -101,3 +103,27 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+# --- Seller key-pack catalog (§9 Step 6) ------------------------------------
+# Prepaid credit model: buying a pack tops up the seller's ``keys_remaining`` by
+# the pack's credit count on payment capture. This is a fixed product catalog
+# (not per-environment config). The "value" pack is a 10 + 2 promotion (2 free).
+@dataclass(frozen=True)
+class KeyPack:
+    id: str
+    label: str
+    credits: int
+    price: Decimal  # INR
+
+
+KEY_PACKS: tuple[KeyPack, ...] = (
+    KeyPack(id="starter", label="Starter — 5 keys", credits=5, price=Decimal("299.00")),
+    KeyPack(
+        id="value",
+        label="Value — 12 keys (10 + 2 free)",
+        credits=12,
+        price=Decimal("550.00"),
+    ),
+)
+KEY_PACKS_BY_ID: dict[str, KeyPack] = {pack.id: pack for pack in KEY_PACKS}

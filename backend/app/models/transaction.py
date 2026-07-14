@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String, Uuid, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -43,6 +43,10 @@ class Transaction(Base):
     )
     razorpay_payment_id: Mapped[str | None] = mapped_column(String, nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # Credits to grant on capture for a key-pack purchase (NULL for file buys).
+    # Persisted at buy-pack time so the webhook grants exactly the chosen pack's
+    # credits, independent of any later catalog/price change.
+    credits_granted: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[TransactionStatus] = mapped_column(
         Enum(TransactionStatus, name="transaction_status"),
         nullable=False,

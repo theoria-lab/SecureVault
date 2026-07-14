@@ -36,9 +36,24 @@ class FileListingResponse(BaseModel):
 
 
 
+class BuyPackRequest(BaseModel):
+    pack_id: str
+
+
+class KeyPackOption(BaseModel):
+    """A purchasable key-pack tier (GET /seller/key-packs)."""
+
+    id: str
+    label: str
+    credits: int
+    price: float
+
+
 class BuyPackResponse(BaseModel):
     razorpay_order_id: str
     amount: float
+    credits: int
+    pack_id: str
 
 
 

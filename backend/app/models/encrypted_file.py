@@ -25,6 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.config import settings
 from app.core.database import Base
 
 
@@ -45,7 +46,7 @@ class EncryptedFile(Base):
     )
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     default_uses_per_key: Mapped[int] = mapped_column(
-        SmallInteger, nullable=False, default=3
+        SmallInteger, nullable=False, default=lambda: settings.DEFAULT_USES_PER_KEY
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
