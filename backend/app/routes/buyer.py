@@ -19,7 +19,7 @@ from app.models.transaction import Transaction, TransactionStatus
 from app.models.user import User
 from app.schemas.buyer import LicenseKeySummary, PurchaseRequest, PurchaseResponse
 from app.schemas.seller import FileListingResponse
-from app.services import payment_service
+from app.services import commission_service, payment_service
 
 router = APIRouter(prefix="/buyer", tags=["buyer"])
 
@@ -98,10 +98,15 @@ def purchase(
         )
     amount_paise = int(Decimal(file.price) * 100)
     order_id = payment_service.create_order(amount_paise, f"rcpt_{secrets.token_hex(8)}")
+    # Record the platform commission for this sale from the admin-editable
+    # brackets, so it can be audited later. Fixed from the price at order time.
+    commission_rate, commission_amount = commission_service.compute_commission(file.price)
     txn = Transaction(
         buyer_id=current_user.id,
         file_id=file.id,
         amount=file.price,
+        commission_amount=commission_amount,
+        commission_rate=commission_rate,
         status=TransactionStatus.created,
         razorpay_order_id=order_id,
     )
