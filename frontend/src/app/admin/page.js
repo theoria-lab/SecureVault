@@ -40,7 +40,7 @@ export default function AdminDashboard() {
 
   // List of mock admins for testing hints
   const testAdmins = [
-    { email: 'devyanshurathore219@gmail.com', token: 'ADM-123' }
+    { email: 'theoria.labs@gmail.com', token: 'SV-ADMIN-26' }
   ];
 
   const loadAdminData = async () => {

@@ -14,7 +14,7 @@ function initLocalDb() {
   if (usersStr) {
     try {
       const parsedUsers = JSON.parse(usersStr);
-      const hasNewAdmin = parsedUsers.some(u => u.email === 'devyanshurathore219@gmail.com');
+      const hasNewAdmin = parsedUsers.some(u => u.email === 'theoria.labs@gmail.com');
       if (!hasNewAdmin) {
         localStorage.removeItem('sv_files');
         localStorage.removeItem('sv_keys');
@@ -68,7 +68,7 @@ function initLocalDb() {
   }
   if (!localStorage.getItem('sv_users')) {
     const defaultUsers = [
-      { email: 'devyanshurathore219@gmail.com', role: 'admin', status: 'active', created_at: '2026-07-07T12:00:00Z' }
+      { email: 'theoria.labs@gmail.com', role: 'admin', status: 'active', created_at: '2026-07-07T12:00:00Z' }
     ];
     localStorage.setItem('sv_users', JSON.stringify(defaultUsers));
   }
@@ -129,7 +129,7 @@ export const resetDemoDb = () => {
 
 // Define Admins Database (with unique security tokens)
 const MOCK_ADMINS = [
-  { email: 'devyanshurathore219@gmail.com', password: '123123123', token: 'ADM-123' }
+  { email: 'theoria.labs@gmail.com', password: 'SecureVault@26', token: 'SV-ADMIN-26' }
 ];
 
 // Commission Pricing Tier Helper
@@ -220,7 +220,14 @@ export const api = {
           throw new Error(JSON.stringify(body || { error_code: 'SERVER_ERROR', message: 'Server returned a status ' + res.status }));
         }
         if (res.status === 204) return null;
-        return await res.json();
+        const data = await res.json();
+        // Persist the session after a successful real-backend auth. Demo mode stores
+        // the user/token inside mockFlows; the real path previously stored nothing, so
+        // getCurrentUser() returned null and the post-login redirect crashed.
+        if ((path === '/auth/login' || path === '/auth/register') && data && data.access_token) {
+          this.setSession(data.access_token, options.body);
+        }
+        return data;
       } catch (err) {
         if (err.message && err.message.startsWith('{')) throw err;
         throw new Error(JSON.stringify({ error_code: 'CONNECTION_FAILED', message: 'Unable to connect to local server at ' + BASE_URL }));
@@ -460,6 +467,34 @@ export const api = {
     if (typeof window === 'undefined') return null;
     const userStr = localStorage.getItem('sv_user');
     return userStr ? JSON.parse(userStr) : null;
+  },
+
+  // Persist a real-backend session: store the JWT and derive {email, role} from it.
+  // Role is read from the signed JWT claim the backend embeds; email is the one just
+  // submitted. This mirrors what demo-mode mockFlows already does in local storage.
+  setSession(accessToken, rawBody) {
+    if (typeof window === 'undefined' || !accessToken) return null;
+    localStorage.setItem('sv_token', accessToken);
+
+    let email = '';
+    try {
+      if (rawBody) email = (JSON.parse(rawBody).email || '').toLowerCase().trim();
+    } catch { /* body not JSON — leave email blank */ }
+
+    let role = 'buyer';
+    try {
+      const part = accessToken.split('.')[1];
+      if (part) {
+        let b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const claims = JSON.parse(atob(b64));
+        if (claims.role) role = claims.role;
+      }
+    } catch { /* malformed token — fall back to buyer */ }
+
+    const user = { email, role };
+    localStorage.setItem('sv_user', JSON.stringify(user));
+    return user;
   },
 
   logout() {

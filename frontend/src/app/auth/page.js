@@ -18,7 +18,7 @@ function AuthFormContent() {
   const [successMsg, setSuccessMsg] = useState('');
 
   // Define admin emails that trigger token input
-  const adminEmails = ['devyanshurathore219@gmail.com'];
+  const adminEmails = ['theoria.labs@gmail.com'];
   const showTokenField = isLogin && adminEmails.includes(email.toLowerCase().trim());
 
   useEffect(() => {
@@ -67,6 +67,10 @@ function AuthFormContent() {
         
         setTimeout(() => {
           const user = api.getCurrentUser();
+          if (!user) {
+            setErrorMsg('Signed in, but the session could not be established. Please try again.');
+            return;
+          }
           if (user.role === 'admin') router.push('/admin');
           else if (user.role === 'seller') router.push('/seller');
           else router.push('/buyer');
