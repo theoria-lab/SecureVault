@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@/utils/api';
+import { api, getDemoMode, openRazorpayCheckout } from '@/utils/api';
 
 export default function BuyerDashboard() {
   const router = useRouter();
@@ -84,14 +84,37 @@ export default function BuyerDashboard() {
     setSelectedFile(file);
     setErrorMsg('');
     setIsPurchasing(true);
-    
+
     try {
-      // Step 1: Create Razorpay Order
-      const res = await api.request('/buyer/purchase', {
+      // Create the Razorpay order on the backend.
+      const order = await api.request('/buyer/purchase', {
         method: 'POST',
         body: JSON.stringify({ file_id: file.id })
       });
-      setRazorpayOrder(res);
+
+      if (getDemoMode()) {
+        // Demo: show the simulated checkout modal.
+        setRazorpayOrder(order);
+        setIsPurchasing(false);
+      } else {
+        // Real: open the Razorpay Checkout widget. On success the backend webhook
+        // issues the license key (see setup notes re: the localhost webhook).
+        const user = api.getCurrentUser();
+        await openRazorpayCheckout({
+          order,
+          name: 'SecureVault DRM',
+          description: file.title,
+          prefillEmail: user ? user.email : '',
+          onSuccess: () => {
+            setIsPurchasing(false);
+            setSelectedFile(null);
+            setRazorpayOrder(null);
+            router.push('/buyer/profile');
+          },
+          onDismiss: () => { setIsPurchasing(false); setSelectedFile(null); setRazorpayOrder(null); },
+          onError: () => { setErrorMsg('Payment failed or was declined. You were not charged.'); setIsPurchasing(false); setSelectedFile(null); setRazorpayOrder(null); }
+        });
+      }
     } catch (err) {
       try {
         const errObj = JSON.parse(err.message);
@@ -100,6 +123,7 @@ export default function BuyerDashboard() {
         setErrorMsg('Payment gateway initialization failed.');
       }
       setIsPurchasing(false);
+      setSelectedFile(null);
     }
   };
 
@@ -158,6 +182,11 @@ export default function BuyerDashboard() {
     const user = api.getCurrentUser();
     if (!user) return;
     if (cart.length === 0) return;
+    if (!getDemoMode()) {
+      setErrorMsg('Live cart checkout is coming soon — use "Purchase License" on each item to pay individually.');
+      setShowCartDropdown(false);
+      return;
+    }
     setErrorMsg('');
     setIsPurchasing(true);
     

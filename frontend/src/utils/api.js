@@ -369,11 +369,29 @@ export const api = {
       return { keys_remaining: credits };
     }
 
+    if (path === '/seller/key-packs' && method === 'GET') {
+      // Mirrors the backend KEY_PACKS catalog so demo mode matches real mode.
+      return [
+        { id: 'starter', label: 'Starter — 5 keys', credits: 5, price: 299.0 },
+        { id: 'value', label: 'Value — 12 keys (10 + 2 free)', credits: 12, price: 550.0 }
+      ];
+    }
+
     if (path === '/seller/buy-pack' && method === 'POST') {
-      // Simulate Razorpay pack order creation
+      // Simulate Razorpay pack order creation for the chosen tier.
+      const mockPacks = {
+        starter: { credits: 5, price: 299.0 },
+        value: { credits: 12, price: 550.0 }
+      };
+      const pack = mockPacks[body.pack_id];
+      if (!pack) {
+        throw new Error(JSON.stringify({ error_code: 'VALIDATION_ERROR', message: 'Unknown key pack.' }));
+      }
       return {
         razorpay_order_id: 'order_sell_' + Math.random().toString(36).substr(2, 9).toUpperCase(),
-        amount: 25.00
+        amount: pack.price,
+        credits: pack.credits,
+        pack_id: body.pack_id
       };
     }
 
@@ -622,3 +640,102 @@ export const api = {
     return { success: true, key: newKey };
   }
 };
+
+
+
+// ---------------------------------------------------------------------------
+// Payment (Razorpay Checkout) + real file-upload helpers.
+// Used by the seller (buy-pack) and buyer (purchase) flows in REAL mode. In
+// demo mode the pages keep their built-in simulation instead of calling these.
+// ---------------------------------------------------------------------------
+
+// The publishable Razorpay key id for the browser Checkout widget. This is the
+// PUBLIC key_id (safe to expose); the secret stays on the backend only.
+export const getRazorpayKeyId = () =>
+  (typeof process !== 'undefined' && process.env && process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) || '';
+
+// Inject Razorpay's checkout.js once and resolve when it is ready.
+export function loadRazorpayScript() {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false);
+    if (window.Razorpay) return resolve(true);
+    const existing = document.getElementById('razorpay-checkout-js');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const s = document.createElement('script');
+    s.id = 'razorpay-checkout-js';
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
+
+// Open the real Razorpay Checkout widget for an order returned by the backend.
+// order: { razorpay_order_id, amount }. Throws (with the app error envelope) if
+// the key isn't configured or the script can't load, so callers can surface it.
+export async function openRazorpayCheckout({ order, name = 'SecureVault', description = '', prefillEmail = '', onSuccess, onDismiss, onError }) {
+  const keyId = getRazorpayKeyId();
+  if (!keyId) {
+    throw new Error(JSON.stringify({
+      error_code: 'VALIDATION_ERROR',
+      message: 'Razorpay is not configured yet. Add NEXT_PUBLIC_RAZORPAY_KEY_ID to frontend/.env.local (and the backend keys) to take live payments.'
+    }));
+  }
+  const ok = await loadRazorpayScript();
+  if (!ok || typeof window === 'undefined' || !window.Razorpay) {
+    throw new Error(JSON.stringify({
+      error_code: 'CONNECTION_FAILED',
+      message: 'Could not load Razorpay Checkout. Check your network connection.'
+    }));
+  }
+  const options = {
+    key: keyId,
+    order_id: order.razorpay_order_id,
+    amount: Math.round((order.amount || 0) * 100), // paise
+    currency: 'INR',
+    name,
+    description,
+    theme: { color: '#00f5d4' },
+    handler: (response) => { if (onSuccess) onSuccess(response); },
+    modal: { ondismiss: () => { if (onDismiss) onDismiss(); } }
+  };
+  if (prefillEmail) options.prefill = { email: prefillEmail };
+  const rzp = new window.Razorpay(options);
+  if (onError) rzp.on('payment.failed', (resp) => onError(resp));
+  rzp.open();
+}
+
+// Compute the real SHA-256 hex digest of a File/Blob in the browser.
+export async function computeSha256Hex(file) {
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+// PUT the raw file bytes to the upload target from POST /seller/upload-url.
+// The dev/local backend returns a relative path (/seller/upload-raw/{key}); a
+// real S3/R2 presigned URL is absolute — both are handled. No auth header: the
+// URL itself is the capability (a presigned URL rejects extra signed headers).
+export async function putFileToUploadUrl(uploadUrl, file) {
+  const url = /^https?:\/\//i.test(uploadUrl) ? uploadUrl : `${BASE_URL}${uploadUrl}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file
+    });
+  } catch {
+    throw new Error(JSON.stringify({ error_code: 'CONNECTION_FAILED', message: 'Could not reach the upload endpoint at ' + BASE_URL }));
+  }
+  if (!res.ok) {
+    throw new Error(JSON.stringify({ error_code: 'FILE_IO_ERROR', message: 'File upload failed (HTTP ' + res.status + ').' }));
+  }
+  return true;
+}

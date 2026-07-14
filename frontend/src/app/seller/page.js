@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, calculateCommission } from '@/utils/api';
+import { api, calculateCommission, getDemoMode, openRazorpayCheckout, computeSha256Hex, putFileToUploadUrl } from '@/utils/api';
 
 export default function SellerDashboard() {
   const router = useRouter();
@@ -36,15 +36,10 @@ export default function SellerDashboard() {
 
   // Buy Credits Pack State
   const [isBuyPackOpen, setIsBuyPackOpen] = useState(false);
-  const [selectedPack, setSelectedPack] = useState(100); // 100 | 500 | 1000
+  const [packs, setPacks] = useState([]); // tiered catalog from GET /seller/key-packs
+  const [selectedPack, setSelectedPack] = useState(null); // the chosen pack object
   const [razorpayOrder, setRazorpayOrder] = useState(null);
   const [isProcessingPack, setIsProcessingPack] = useState(false);
-
-  const packsConfig = {
-    100: { credits: 100, price: 10.00 },
-    500: { credits: 500, price: 45.00 },
-    1000: { credits: 1000, price: 80.00 }
-  };
 
   const loadData = async () => {
     setIsLoading(true);
@@ -61,6 +56,9 @@ export default function SellerDashboard() {
 
       const creditsRes = await api.request('/seller/keys-remaining');
       setCredits(creditsRes.keys_remaining);
+
+      const packsRes = await api.request('/seller/key-packs');
+      setPacks(packsRes);
     } catch (err) {
       try {
         const errObj = JSON.parse(err.message);
@@ -107,22 +105,23 @@ export default function SellerDashboard() {
     }
   };
 
-  const handleFileSelected = (file) => {
+  const handleFileSelected = async (file) => {
     setSelectedFile(file);
     setComputingHash(true);
-    
-    setTimeout(() => {
-      const fakeHash = Array.from({ length: 64 }, () => 
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('');
-      setComputedHashPreview(fakeHash);
+
+    if (!uploadName) {
+      const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " ");
+      setUploadName(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
+    }
+
+    try {
+      const hash = await computeSha256Hex(file);
+      setComputedHashPreview(hash);
+    } catch {
+      setComputedHashPreview('');
+    } finally {
       setComputingHash(false);
-      
-      if (!uploadName) {
-        const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " ");
-        setUploadName(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
-      }
-    }, 1000);
+    }
   };
 
   const handleUploadSubmit = async (e) => {
@@ -138,27 +137,42 @@ export default function SellerDashboard() {
     setUploadProgress(15);
 
     try {
-      // Step 1: Request S3 pre-signed upload URL
+      // Step 1: Request an upload target (dev: local PUT URL; prod: S3/R2 presigned).
       const uploadRes = await api.request('/seller/upload-url', { method: 'POST' });
       const { upload_url, storage_key } = uploadRes;
-      
+
       setUploadingState('uploading');
-      
-      // Simulate file upload progress
-      for (let p = 25; p <= 90; p += 15) {
-        setUploadProgress(p);
-        await new Promise(resolve => setTimeout(resolve, 300));
+      setUploadProgress(30);
+
+      // Step 2: In real mode, push the actual file bytes to the upload target.
+      // Demo mode has no real file/endpoint, so it simulates progress instead.
+      let declaredHash = computedHashPreview;
+      if (!getDemoMode()) {
+        if (!selectedFile) {
+          throw new Error(JSON.stringify({ error_code: 'VALIDATION_ERROR', message: 'Please choose a file to upload.' }));
+        }
+        if (!declaredHash) {
+          declaredHash = await computeSha256Hex(selectedFile);
+          setComputedHashPreview(declaredHash);
+        }
+        setUploadProgress(55);
+        await putFileToUploadUrl(upload_url, selectedFile);
+        setUploadProgress(90);
+      } else {
+        for (let p = 45; p <= 90; p += 15) {
+          setUploadProgress(p);
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
       }
 
       setUploadingState('registering');
       setUploadProgress(95);
 
-      // Generate a mock file hash
-      const randomHash = Array.from({ length: 64 }, () => 
+      const randomHash = Array.from({ length: 64 }, () =>
         Math.floor(Math.random() * 16).toString(16)
       ).join('');
 
-      // Step 2: Register file metadata on backend
+      // Step 3: Register the listing metadata (references the uploaded blob).
       await api.request('/seller/files', {
         method: 'POST',
         body: JSON.stringify({
@@ -169,7 +183,7 @@ export default function SellerDashboard() {
           validity_period: uploadValidity,
           source_location: uploadSource,
           storage_key,
-          declared_hash: computedHashPreview || randomHash
+          declared_hash: declaredHash || randomHash
         })
       });
 
@@ -204,17 +218,40 @@ export default function SellerDashboard() {
     }
   };
 
-  const handleOpenBuyPack = async (packId) => {
-    setSelectedPack(packId);
+  const handleOpenBuyPack = async (pack) => {
+    setSelectedPack(pack);
     setErrorMsg('');
-    setIsBuyPackOpen(true);
     setIsProcessingPack(true);
-    
+
     try {
-      const res = await api.request('/seller/buy-pack', {
-        method: 'POST'
+      const order = await api.request('/seller/buy-pack', {
+        method: 'POST',
+        body: JSON.stringify({ pack_id: pack.id })
       });
-      setRazorpayOrder(res);
+      setRazorpayOrder(order);
+
+      if (getDemoMode()) {
+        // Demo: show the simulated checkout modal.
+        setIsBuyPackOpen(true);
+      } else {
+        // Real: open the actual Razorpay Checkout widget. On success the backend
+        // webhook credits the account (see setup notes re: the localhost webhook).
+        const user = api.getCurrentUser();
+        await openRazorpayCheckout({
+          order,
+          name: 'SecureVault — Key Credits',
+          description: `${order.credits} license key credits`,
+          prefillEmail: user ? user.email : '',
+          onSuccess: () => {
+            setRazorpayOrder(null);
+            setSelectedPack(null);
+            setSuccessMsg('Payment received. Your key credits will appear once our server confirms the payment.');
+            setTimeout(() => { setSuccessMsg(''); loadData(); }, 3500);
+          },
+          onDismiss: () => { setRazorpayOrder(null); setSelectedPack(null); },
+          onError: () => { setErrorMsg('Payment failed or was declined. No credits were added.'); setRazorpayOrder(null); setSelectedPack(null); }
+        });
+      }
     } catch (err) {
       try {
         const errObj = JSON.parse(err.message);
@@ -229,19 +266,20 @@ export default function SellerDashboard() {
   };
 
   const handleSimulatePaymentSuccess = async () => {
-    if (!razorpayOrder) return;
-    
+    if (!razorpayOrder || !selectedPack) return;
+
     setIsProcessingPack(true);
     await new Promise(resolve => setTimeout(resolve, 1200));
 
-    // Capture webhook and add credits
-    api.simulateAddCredits(packsConfig[selectedPack].credits);
-    
+    // Demo-only: simulate the capture webhook crediting the account.
+    const credited = razorpayOrder.credits || selectedPack.credits;
+    api.simulateAddCredits(credited);
+
     setIsProcessingPack(false);
     setRazorpayOrder(null);
     setIsBuyPackOpen(false);
-    
-    setSuccessMsg(`Successfully purchased and credited +${packsConfig[selectedPack].credits} keys!`);
+
+    setSuccessMsg(`Successfully purchased and credited +${credited} keys!`);
     setTimeout(() => setSuccessMsg(''), 4000);
     loadData();
   };
@@ -376,17 +414,20 @@ export default function SellerDashboard() {
           <p className="panel-desc">We charge a micro-fee per license key issued. Restock your vault credit balance in bulk bundles.</p>
           
           <div className="packs-list">
-            {[100, 500, 1000].map(p => (
-              <div key={p} className="pack-card">
+            {packs.map(p => (
+              <div key={p.id} className="pack-card">
                 <div>
-                  <div className="pack-name">{packsConfig[p].credits} Keys</div>
-                  <div className="pack-sub">Micro-billing pool</div>
+                  <div className="pack-name">{p.label}</div>
+                  <div className="pack-sub">{p.credits} license keys</div>
                 </div>
-                <button className="btn btn-outline-primary btn-sm" onClick={() => handleOpenBuyPack(p)}>
-                  ${packsConfig[p].price.toFixed(2)}
+                <button className="btn btn-outline-primary btn-sm" onClick={() => handleOpenBuyPack(p)} disabled={isProcessingPack}>
+                  ₹{p.price.toFixed(2)}
                 </button>
               </div>
             ))}
+            {packs.length === 0 && (
+              <p className="pack-sub">Loading packs…</p>
+            )}
           </div>
         </div>
       </div>
@@ -570,8 +611,8 @@ export default function SellerDashboard() {
         </div>
       )}
 
-      {/* Razorpay Simulated Pack checkout */}
-      {isBuyPackOpen && razorpayOrder && (
+      {/* Razorpay Simulated Pack checkout (DEMO MODE only) */}
+      {isBuyPackOpen && razorpayOrder && selectedPack && (
         <div className="modal-overlay">
           <div className="razorpay-modal glass-panel">
             <div className="rp-header">
@@ -588,7 +629,7 @@ export default function SellerDashboard() {
             <div className="rp-body">
               <div className="product-summary">
                 <span>Credit Pack</span>
-                <strong>{packsConfig[selectedPack].credits} License Keys</strong>
+                <strong>{(razorpayOrder.credits || selectedPack.credits)} License Keys</strong>
               </div>
               <div className="product-summary">
                 <span>Order ID</span>
@@ -596,7 +637,7 @@ export default function SellerDashboard() {
               </div>
               <div className="total-due">
                 <span>Total Due</span>
-                <h3>${packsConfig[selectedPack].price.toFixed(2)}</h3>
+                <h3>₹{Number(razorpayOrder.amount).toFixed(2)}</h3>
               </div>
 
               <div className="payment-simulation-box">
