@@ -24,7 +24,7 @@ from app.services.key_service import generate_unique_key_string  # noqa: E402
 
 SELLER_EMAIL = "seller@securevault.dev"
 BUYER_EMAIL = "buyer@securevault.dev"
-ADMIN_EMAIL = "admin@securevault.dev"
+ADMIN_EMAIL = "theoria.labs@gmail.com"
 FILE_TITLE = "Sample Protected File"
 STORAGE_KEY = "dev/sample-protected-file.vault"
 DECLARED_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -85,7 +85,7 @@ def main() -> None:
     try:
         seller = _get_or_create_user(db, SELLER_EMAIL, UserRole.seller, "SellerPass123")
         buyer = _get_or_create_user(db, BUYER_EMAIL, UserRole.buyer, "BuyerPass123")
-        admin = _get_or_create_user(db, ADMIN_EMAIL, UserRole.admin, "AdminPass123")
+        admin = _get_or_create_user(db, ADMIN_EMAIL, UserRole.admin, "SecureVault@26")
         if admin.totp_secret is None:
             admin.totp_secret = pyotp.random_base32()
             db.commit()
