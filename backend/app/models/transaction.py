@@ -47,6 +47,9 @@ class Transaction(Base):
     # Persisted at buy-pack time so the webhook grants exactly the chosen pack's
     # credits, independent of any later catalog/price change.
     credits_granted: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Platform commission recorded on a marketplace sale (NULL for key-pack buys).
+    commission_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    commission_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     status: Mapped[TransactionStatus] = mapped_column(
         Enum(TransactionStatus, name="transaction_status"),
         nullable=False,
