@@ -30,3 +30,13 @@
 *.log
 .DS_Store
 Thumbs.db
+
+# Internal design/blueprint docs - kept local, never published
+backend/IMPLEMENTATION_PLAN.md
+backend/FrontendBrief.md
+frontend/FrontendBrief.md
+backend/SECURITY.md
+backend/README.md
+frontend/README.md
+backend/prompts/
+backend/.kiro/

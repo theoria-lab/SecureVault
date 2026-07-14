@@ -1,45 +1,82 @@
-# SecureVault
+<div align="center">
 
-A DRM and licensing platform. A seller encrypts a file once and distributes it freely; a buyer pays for a **license key** that unlocks a limited number of decrypts, bound to a single device. Every decrypt attempt (success or failure) is logged immutably, so disputes are settled with proof instead of trust.
+# 🔐 SecureVault
 
-## Monorepo layout
+**A DRM & software-licensing platform** — sell digital products protected by hardware-bound license keys, with a full marketplace, seller tooling, payments, and an administrative control plane.
 
-| Path | What it is |
-|------|------------|
-| `backend/`  | FastAPI + PostgreSQL API: auth, marketplace, licensing, payments (Razorpay), and a fraud-monitoring ML hook. Runs in Docker. |
-| `frontend/` | Next.js 14 web app: auth, seller dashboard, buyer marketplace, and the admin panel. |
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-D71F00?style=flat-square)
+![Razorpay](https://img.shields.io/badge/Payments-Razorpay-0C2451?style=flat-square&logo=razorpay&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/License-Proprietary-red?style=flat-square)
 
-Deep docs live in the subfolders: `backend/IMPLEMENTATION_PLAN.md` (source of truth), `backend/openapi.yaml` (API contract), `frontend/FrontendBrief.md`.
+</div>
 
-## Run it locally
+> **Proprietary & source-available.** This repository is published for demonstration and evaluation only. It is **not** open source — see [LICENSE](./LICENSE). Please do not copy, reuse, or redistribute.
 
-**Backend (API + database, one command):**
-```
-cd backend
-docker compose up --build
-```
-API: `http://localhost:8000` · Swagger: `/docs` · Health: `/health`
+---
 
-**Frontend (web app):**
-```
-cd frontend
-npm install
-npm run dev
-```
-App: `http://localhost:3000` (calls the API via `NEXT_PUBLIC_API_BASE_URL`, default `http://localhost:8000`).
+## Overview
 
-## Secrets
+SecureVault lets creators distribute software and digital assets under license. Every product is issued as an **encrypted artifact** unlocked by a **license key** with enforced usage limits, so buyers get controlled access and sellers keep control of their work. It ships with a buyer marketplace, a seller dashboard, a payments pipeline, fraud monitoring, and a full admin console.
 
-All secrets live in **git-ignored** env files and are never committed:
-- `backend/.env` — see `backend/.env.example` for the variable names.
-- `frontend/.env.local`
+## Features
 
-Add your Razorpay **test** keys to `backend/.env` (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`) to enable the purchase / buy-pack flows. Everything else runs without them.
+### 🛒 Buyer marketplace
+- Browse, search, filter, and sort licensed products.
+- Purchase licenses through a secure checkout.
+- Personal library of owned keys with remaining-use tracking.
+
+### 📦 Seller dashboard
+- Register encrypted products with metadata and integrity hashes.
+- **Prepaid key-credit packs** in tiered bundles (e.g. *Starter* and a *Value* pack with bonus keys).
+- Live sales, credit balance, and listing management.
+
+### 🛡️ Admin control plane
+- User management with suspend / reactivate.
+- **Live-editable commission brackets** and a **per-transaction commission ledger** for auditing platform revenue.
+- License **dispute lookup** with a complete, time-ordered audit trail.
+- Full oversight of every listing and issued key, with seller attribution.
+
+### 🔑 Licensing & security
+- Hardware-bound license keys with per-key decrypt limits.
+- JWT access/refresh authentication (refresh tokens as httpOnly cookies).
+- **Admin 2FA (TOTP)**, shorter admin sessions, and stricter admin rate limiting.
+- Login rate limiting and a shared, typed error contract.
+
+### 💳 Payments
+- Order creation plus **HMAC-verified payment webhooks** with idempotent, row-locked fulfillment.
+
+### 🤖 Fraud monitoring
+- Anomaly detection on license-verification behavior (IsolationForest) with a threshold fallback.
 
 ## Tech stack
 
-FastAPI · PostgreSQL · SQLAlchemy · Alembic · Razorpay · scikit-learn (fraud ML) · Next.js · React. Crypto core (Rust) and desktop decryptor (Tauri) are separate components.
+| Layer | Technologies |
+|-------|--------------|
+| Backend | Python, FastAPI, SQLAlchemy, Alembic, Pydantic |
+| Database | PostgreSQL |
+| Frontend | Next.js, React |
+| Auth | JWT, TOTP (2FA), bcrypt |
+| Payments | Razorpay |
+| ML | scikit-learn |
+| Infra | Docker, Docker Compose |
 
-## Team
+## Architecture
 
-Backend / database / deployment · Frontend (Next.js) · Encryption core (Rust) + HWID binding. Roles and ownership are detailed in `backend/README.md`.
+A **FastAPI** service exposes a typed, versioned API (auth, seller, buyer, licensing, payments, admin) backed by **PostgreSQL** with Alembic-managed migrations. A **Next.js** frontend delivers the buyer, seller, and admin experiences. Payments run through Razorpay with webhook-driven fulfillment, and a storage abstraction keeps the encrypted artifacts behind a clean seam. The whole stack runs locally with a single Docker Compose command.
+
+## Status
+
+Actively developed. The web platform (marketplace, seller, admin, payments, licensing, fraud monitoring) is functional; production hardening (production-grade cryptography, a desktop decryptor client, and cloud deployment) is on the roadmap.
+
+---
+
+<div align="center">
+
+© 2026 Theoria Labs — All rights reserved.
+
+</div>
