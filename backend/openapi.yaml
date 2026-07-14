@@ -4,9 +4,10 @@ info:
   description: >
     API contract for the SecureVault licensing platform. This is the formal,
     importable version of IMPLEMENTATION_PLAN.md §5 and §13. Reflects the
-    as-built system through Step 7 (Alembic) plus the §13.4 admin-hardening
-    pass — treat this file as the source of truth for request/response shapes.
-  version: "1.1.0"
+    as-built system through Step 7 (Alembic), the §13.4 admin-hardening pass,
+    and public buyer/seller self-registration — treat this file as the source
+    of truth for request/response shapes.
+  version: "1.2.0"
 servers:
   - url: http://localhost:8000
     description: Local development
@@ -47,6 +48,11 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8 }
+        role:
+          type: string
+          enum: [buyer, seller]
+          default: buyer
+          description: "Account type to self-register as. Optional; defaults to buyer. Only buyer or seller may be chosen — admin is NOT accepted (there is no public path to an admin account, §13.4 rule 7). Any other value returns a 400 VALIDATION_ERROR."
 
     LoginRequest:
       type: object

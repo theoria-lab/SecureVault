@@ -5,8 +5,10 @@ All routes are plain ``def`` (sync) per §2. Response bodies match
 delivered as an httpOnly cookie (§7); the access token is in the JSON body.
 
 Security invariants enforced here:
-- Public registration ALWAYS creates a ``buyer``. There is no code path that
-  can set ``role="admin"`` from a request (§13.4 rule 7).
+- Public registration creates a ``buyer`` or ``seller`` (the caller may choose
+  via the optional ``role`` field). There is NO code path that can set
+  ``role="admin"`` from a request (§13.4 rule 7) — the schema constrains role to
+  a buyer|seller Literal and the route re-checks it.
 - ``/auth/login`` is rate limited to 5 attempts / IP / 15 min (§7).
 """
 
@@ -88,10 +90,21 @@ def register(
             message="Email already registered.",
         )
 
+    # Role is constrained to buyer|seller by RegisterRequest; this explicit
+    # guard is a defense-in-depth backstop so an admin can NEVER be created via
+    # a public request even if that schema is ever loosened (§13.4 rule 7).
+    requested_role = UserRole(payload.role)
+    if requested_role is UserRole.admin:
+        raise APIException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            error_code="VALIDATION_ERROR",
+            message="Cannot self-register as an admin.",
+        )
+
     user = User(
         email=payload.email,
         password_hash=hash_password(payload.password),
-        role=UserRole.buyer,  # never admin from a public request (§13.4)
+        role=requested_role,
     )
     db.add(user)
     db.commit()

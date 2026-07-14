@@ -16,7 +16,7 @@ Once a step's tests pass, its files are locked unless a genuine bug is found (as
 - tests/test_auth.py, tests/test_seller_files.py, tests/test_key_generation.py, tests/test_license_verify.py, tests/test_key_race_condition.py
 
 ## No public path to admin
-No route, parameter, or code path anywhere may set or change a user's role to `admin`. The only sanctioned way an admin account is created is a direct DB/ORM write in scripts/seed_dev_data.py — never through an API call. This has been true since Step 1 (register always forces role=buyer) — do not weaken it.
+No route, parameter, or code path anywhere may set or change a user's role to `admin`. The only sanctioned way an admin account is created is a direct DB/ORM write in scripts/seed_dev_data.py — never through an API call. Public registration MAY create a `buyer` or `seller` (the caller chooses via the optional `role` field); `admin` is rejected outright — the schema constrains `role` to a `buyer|seller` Literal and the route re-checks with a defense-in-depth guard. The admin-never invariant is the hard line — do not weaken it.
 
 ## Crypto tools (tools/)
 `tools/encrypt.c` and `tools/decrypt.c` are real, already-integrated (§11). They're Windows-authored but must be compiled fresh for Linux inside the Docker image (`gcc` + `libc6-dev`, output binaries without the `.exe` extension) — this is already wired into the Dockerfile as of Step 3. Don't reintroduce `.exe` references or assume a pre-built binary works in the container.

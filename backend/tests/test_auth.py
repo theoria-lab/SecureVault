@@ -8,8 +8,8 @@ Covers, at minimum:
 - an EXPIRED TOKEN is rejected
 
 Plus: refresh via httpOnly cookie, access/refresh token-type separation,
-login rate limiting, and the invariant that no public request can create an
-admin (§13.4).
+login rate limiting, public buyer/seller self-registration, and the invariant
+that no public request can create an admin (§13.4).
 """
 
 from __future__ import annotations
@@ -69,14 +69,57 @@ def test_register_short_password_rejected(client, unique_email):
 
 
 def test_register_cannot_self_assign_admin(client, unique_email):
-    # Even if a client injects role=admin, it must be ignored — there is no
-    # public code path to an admin account (§13.4 rule 7).
+    # role=admin must be REJECTED outright (not silently downgraded): there is
+    # no public code path to an admin account (§13.4 rule 7).
     resp = client.post(
         "/auth/register",
         json={"email": unique_email, "password": DEFAULT_PASSWORD, "role": "admin"},
     )
-    assert resp.status_code == 201
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+
+
+def test_register_invalid_role_rejected(client, unique_email):
+    # Any role outside buyer|seller (typo or escalation attempt) is a 400.
+    resp = client.post(
+        "/auth/register",
+        json={
+            "email": unique_email,
+            "password": DEFAULT_PASSWORD,
+            "role": "superadmin",
+        },
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+
+
+def test_register_as_seller(client, unique_email):
+    # Public registration supports buyer OR seller (FrontendBrief contract).
+    resp = client.post(
+        "/auth/register",
+        json={"email": unique_email, "password": DEFAULT_PASSWORD, "role": "seller"},
+    )
+    assert resp.status_code == 201, resp.text
     token = resp.json()["access_token"]
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["role"] == UserRole.seller.value
+
+
+def test_register_explicit_buyer(client, unique_email):
+    resp = client.post(
+        "/auth/register",
+        json={"email": unique_email, "password": DEFAULT_PASSWORD, "role": "buyer"},
+    )
+    assert resp.status_code == 201, resp.text
+    token = resp.json()["access_token"]
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.json()["role"] == UserRole.buyer.value
+
+
+def test_register_defaults_to_buyer(client, unique_email):
+    # role omitted -> buyer (backward compatible with pre-seller callers).
+    token = _register(client, unique_email).json()["access_token"]
     me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["role"] == UserRole.buyer.value
