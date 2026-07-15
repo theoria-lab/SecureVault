@@ -477,6 +477,54 @@ export const api = {
       return brackets;
     }
 
+    if (path === '/admin/files' && method === 'GET') {
+      const files = JSON.parse(localStorage.getItem('sv_files') || '[]');
+      return files.map(f => ({
+        id: f.id,
+        title: f.title,
+        price: f.price,
+        is_active: f.is_active !== false,
+        default_uses_per_key: f.default_uses_per_key || 3,
+        seller_email: f.seller_id || 'seller@securevault.io',
+        created_at: f.created_at || new Date().toISOString()
+      }));
+    }
+
+    if (path === '/admin/keys' && method === 'GET') {
+      const keys = JSON.parse(localStorage.getItem('sv_keys') || '[]');
+      const currentUser = this.getCurrentUser();
+      return keys.map(k => ({
+        key_string: k.key_string,
+        file_title: k.file_title || 'Protected File',
+        seller_email: 'seller@securevault.io',
+        buyer_email: currentUser ? currentUser.email : 'buyer@securevault.dev',
+        uses_remaining: k.uses_remaining != null ? k.uses_remaining : 3,
+        status: k.status || 'active',
+        issued_at: k.issued_at || new Date().toISOString()
+      }));
+    }
+
+    if (path === '/admin/transactions' && method === 'GET') {
+      const keys = JSON.parse(localStorage.getItem('sv_keys') || '[]');
+      const files = JSON.parse(localStorage.getItem('sv_files') || '[]');
+      const currentUser = this.getCurrentUser();
+      return keys.map((k, i) => {
+        const file = files.find(f => f.id === k.file_id) || {};
+        const price = file.price || 9.99;
+        const comm = calculateCommission(price);
+        return {
+          id: 'txn-' + i,
+          buyer_email: currentUser ? currentUser.email : 'buyer@securevault.dev',
+          item: k.file_title || file.title || 'Protected File',
+          amount: price,
+          commission_amount: comm.amount,
+          commission_rate: comm.rate,
+          status: 'paid',
+          created_at: k.issued_at || new Date().toISOString()
+        };
+      });
+    }
+
     throw new Error(JSON.stringify({ error_code: 'VALIDATION_ERROR', message: 'Route mockup not implemented.' }));
   },
 
