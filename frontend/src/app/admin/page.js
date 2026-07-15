@@ -17,6 +17,12 @@ export default function AdminDashboard() {
   const [calcPrice, setCalcPrice] = useState('');
   const [calculatedPayout, setCalculatedPayout] = useState(null);
 
+  // Oversight tabs (backed by the admin endpoints: files, keys, transactions)
+  const [files, setFiles] = useState([]);
+  const [keys, setKeys] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [tabLoading, setTabLoading] = useState(false);
+
   // Login Form State
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,6 +58,20 @@ export default function AdminDashboard() {
       setBrackets(ratesRes);
     } catch (err) {
       // Ignore initial load failure
+    }
+  };
+
+  const loadOversight = async (tab) => {
+    setTabLoading(true);
+    setErrorMsg('');
+    try {
+      if (tab === 'listings') setFiles(await api.request('/admin/files'));
+      else if (tab === 'keys') setKeys(await api.request('/admin/keys'));
+      else if (tab === 'ledger') setTransactions(await api.request('/admin/transactions'));
+    } catch (err) {
+      setErrorMsg('Failed to load ' + tab + ' data.');
+    } finally {
+      setTabLoading(false);
     }
   };
 
@@ -485,7 +505,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Admin Tab Switcher */}
-      <div className="tab-control glass-panel" style={{ display: 'flex', gap: '10px', padding: '12px 24px', marginBottom: '30px', borderRadius: '14px' }}>
+      <div className="tab-control glass-panel" style={{ display: 'flex', gap: '10px', padding: '12px 24px', marginBottom: '30px', borderRadius: '14px', flexWrap: 'wrap' }}>
         <button 
           className={`btn ${activeTab === 'disputes' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => setActiveTab('disputes')}
@@ -499,6 +519,27 @@ export default function AdminDashboard() {
           style={{ padding: '8px 18px', fontSize: '0.85rem' }}
         >
           👥 User Management
+        </button>
+        <button 
+          className={`btn ${activeTab === 'listings' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => { setActiveTab('listings'); loadOversight('listings'); }}
+          style={{ padding: '8px 18px', fontSize: '0.85rem' }}
+        >
+          🗂️ Listings
+        </button>
+        <button 
+          className={`btn ${activeTab === 'keys' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => { setActiveTab('keys'); loadOversight('keys'); }}
+          style={{ padding: '8px 18px', fontSize: '0.85rem' }}
+        >
+          🔑 License Keys
+        </button>
+        <button 
+          className={`btn ${activeTab === 'ledger' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => { setActiveTab('ledger'); loadOversight('ledger'); }}
+          style={{ padding: '8px 18px', fontSize: '0.85rem' }}
+        >
+          💰 Commission Ledger
         </button>
         <button 
           className={`btn ${activeTab === 'rates' ? 'btn-primary' : 'btn-outline'}`}
@@ -777,6 +818,98 @@ export default function AdminDashboard() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {activeTab === 'listings' && (
+        <div className="search-pane glass-panel" style={{ width: '100%', padding: '30px' }}>
+          <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid rgba(255,255,255,0.04)', paddingBottom: '16px' }}>
+            <div>
+              <h3>All Marketplace Listings</h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>Every registered product and the seller who owns it.</p>
+            </div>
+            <span className="badge badge-active">{files.length} Listings</span>
+          </div>
+          {tabLoading ? <p style={{ color: 'var(--text-muted)' }}>Loading listings…</p> : (
+            <div className="table-responsive">
+              <table className="premium-table">
+                <thead><tr><th>Product</th><th>Seller</th><th>Price</th><th>Uses / Key</th><th>Status</th></tr></thead>
+                <tbody>
+                  {files.map((f, i) => (
+                    <tr key={f.id || i}>
+                      <td className="font-bold">{f.title}</td>
+                      <td className="date-cell">{f.seller_email}</td>
+                      <td>₹{Number(f.price).toFixed(2)}</td>
+                      <td>{f.default_uses_per_key}</td>
+                      <td><span className={`badge ${f.is_active ? 'badge-active' : 'badge-revoked'}`}>{f.is_active ? 'active' : 'inactive'}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'keys' && (
+        <div className="search-pane glass-panel" style={{ width: '100%', padding: '30px' }}>
+          <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid rgba(255,255,255,0.04)', paddingBottom: '16px' }}>
+            <div>
+              <h3>Issued License Keys</h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>Every key, the seller it came from, and the buyer who holds it.</p>
+            </div>
+            <span className="badge badge-active">{keys.length} Keys</span>
+          </div>
+          {tabLoading ? <p style={{ color: 'var(--text-muted)' }}>Loading keys…</p> : (
+            <div className="table-responsive">
+              <table className="premium-table">
+                <thead><tr><th>Key</th><th>Product</th><th>Seller</th><th>Buyer</th><th>Uses Left</th><th>Status</th></tr></thead>
+                <tbody>
+                  {keys.map((k, i) => (
+                    <tr key={k.key_string || i}>
+                      <td><code style={{ fontSize: '0.75rem', color: 'var(--primary)' }}>{k.key_string}</code></td>
+                      <td>{k.file_title}</td>
+                      <td className="date-cell">{k.seller_email}</td>
+                      <td className="date-cell">{k.buyer_email}</td>
+                      <td>{k.uses_remaining}</td>
+                      <td><span className={`badge badge-${k.status}`}>{k.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'ledger' && (
+        <div className="search-pane glass-panel" style={{ width: '100%', padding: '30px' }}>
+          <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid rgba(255,255,255,0.04)', paddingBottom: '16px' }}>
+            <div>
+              <h3>Commission Ledger</h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>Every transaction and the platform commission recorded on it.</p>
+            </div>
+            <span className="badge badge-active">₹{transactions.reduce((s, t) => s + (Number(t.commission_amount) || 0), 0).toFixed(2)} commission</span>
+          </div>
+          {tabLoading ? <p style={{ color: 'var(--text-muted)' }}>Loading ledger…</p> : (
+            <div className="table-responsive">
+              <table className="premium-table">
+                <thead><tr><th>Buyer</th><th>Item</th><th>Amount</th><th>Commission</th><th>Rate</th><th>Status</th></tr></thead>
+                <tbody>
+                  {transactions.map((t, i) => (
+                    <tr key={t.id || i}>
+                      <td className="date-cell">{t.buyer_email}</td>
+                      <td>{t.item}</td>
+                      <td>₹{Number(t.amount).toFixed(2)}</td>
+                      <td style={{ color: 'var(--primary)', fontWeight: 600 }}>{t.commission_amount != null ? '₹' + Number(t.commission_amount).toFixed(2) : '—'}</td>
+                      <td>{t.commission_rate != null ? t.commission_rate + '%' : '—'}</td>
+                      <td><span className={`badge ${t.status === 'paid' ? 'badge-active' : 'badge-revoked'}`}>{t.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
