@@ -170,9 +170,9 @@ export const calculateCommission = (standardPrice) => {
 export const api = {
   // Common request handler that respects demo mode and forced errors
   async request(path, options = {}) {
-    await delay(); // Add simulated loading latency
-    
     const isDemo = getDemoMode();
+    if (isDemo) await delay(); // simulated latency for demo skeleton screens only
+
     const forcedError = getForcedError();
 
     if (isDemo && forcedError) {
