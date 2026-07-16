@@ -13,6 +13,8 @@
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-Proprietary-red?style=flat-square)
 
+### 🔗 [**Live Demo**](https://securevault-eosin.vercel.app) &nbsp;·&nbsp; hosted free-tier — the API may take ~30s to wake on first load
+
 </div>
 
 > **Proprietary & source-available.** This repository is published for demonstration and evaluation only. It is **not** open source — see [LICENSE](./LICENSE). Please do not copy, reuse, or redistribute.
@@ -21,18 +23,18 @@
 
 ## Overview
 
-SecureVault lets creators distribute software and digital assets under license. Every product is issued as an **encrypted artifact** unlocked by a **license key** with enforced usage limits, so buyers get controlled access and sellers keep control of their work. It ships with a buyer marketplace, a seller dashboard, a payments pipeline, fraud monitoring, and a full admin console.
+SecureVault lets creators distribute software and digital assets under license. Every product is issued as an **encrypted artifact** unlocked by a **license key** with enforced usage limits, so buyers get controlled access and sellers keep control of their work. It ships with a buyer marketplace, a seller dashboard, a payments pipeline, fraud monitoring, and a full admin console — deployed and running end to end.
 
 ## Features
 
 ### 🛒 Buyer marketplace
 - Browse, search, filter, and sort licensed products.
-- Purchase licenses through a secure checkout.
+- Purchase licenses through a secure Razorpay checkout.
 - Personal library of owned keys with remaining-use tracking.
 
 ### 📦 Seller dashboard
-- Register encrypted products with metadata and integrity hashes.
-- **Prepaid key-credit packs** in tiered bundles (e.g. *Starter* and a *Value* pack with bonus keys).
+- Register products with metadata, integrity hashes, and a real file upload.
+- **Prepaid key-credit packs** in tiered bundles — *Starter* (5 keys) and *Value* (12 keys, 2 free).
 - Live sales, credit balance, and listing management.
 
 ### 🛡️ Admin control plane
@@ -48,7 +50,7 @@ SecureVault lets creators distribute software and digital assets under license. 
 - Login rate limiting and a shared, typed error contract.
 
 ### 💳 Payments
-- Order creation plus **HMAC-verified payment webhooks** with idempotent, row-locked fulfillment.
+- Razorpay order creation plus **HMAC-verified webhooks** with idempotent, row-locked fulfillment.
 
 ### 🤖 Fraud monitoring
 - Anomaly detection on license-verification behavior (IsolationForest) with a threshold fallback.
@@ -63,15 +65,17 @@ SecureVault lets creators distribute software and digital assets under license. 
 | Auth | JWT, TOTP (2FA), bcrypt |
 | Payments | Razorpay |
 | ML | scikit-learn |
-| Infra | Docker, Docker Compose |
+| Infra & Deploy | Docker · Render (API) · Neon (Postgres) · Vercel (web) |
 
 ## Architecture
 
-A **FastAPI** service exposes a typed, versioned API (auth, seller, buyer, licensing, payments, admin) backed by **PostgreSQL** with Alembic-managed migrations. A **Next.js** frontend delivers the buyer, seller, and admin experiences. Payments run through Razorpay with webhook-driven fulfillment, and a storage abstraction keeps the encrypted artifacts behind a clean seam. The whole stack runs locally with a single Docker Compose command.
+A **FastAPI** service exposes a typed, versioned API (auth, seller, buyer, licensing, payments, admin) backed by **PostgreSQL** with Alembic-managed migrations. A **Next.js** frontend delivers the buyer, seller, and admin experiences. Payments run through Razorpay with webhook-driven fulfillment, and a storage abstraction keeps the encrypted artifacts behind a clean seam. It runs locally with a single Docker Compose command and is deployed on a free-tier cloud stack (Render + Neon + Vercel).
 
 ## Status
 
-Actively developed. The web platform (marketplace, seller, admin, payments, licensing, fraud monitoring) is functional; production hardening (production-grade cryptography, a desktop decryptor client, and cloud deployment) is on the roadmap.
+**Live in production.** The web platform — marketplace, seller and admin consoles, payments, license issuance + verification, and fraud monitoring — is deployed and functional.
+
+On the roadmap (the DRM *enforcement* layer): production-grade **AES-GCM** encryption and a **desktop decryptor client** that unlocks licensed files on the buyer's device.
 
 ---
 
