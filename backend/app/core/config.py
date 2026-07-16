@@ -103,17 +103,6 @@ class Settings(BaseSettings):
             return "postgresql+psycopg2://" + v[len("postgresql://") :]
         return v
 
-    @field_validator("DATABASE_URL")
-    @classmethod
-    def _normalize_db_url(cls, v: str) -> str:
-        # Managed Postgres providers hand out postgres:// URLs; SQLAlchemy 2.x
-        # needs the driver-qualified scheme.
-        if v.startswith("postgres://"):
-            return "postgresql+psycopg2://" + v[len("postgres://") :]
-        if v.startswith("postgresql://"):
-            return "postgresql+psycopg2://" + v[len("postgresql://") :]
-        return v
-
     @model_validator(mode="after")
     def _secrets_must_differ(self) -> "Settings":
         if self.SECRET_KEY == self.JWT_SECRET_KEY:
