@@ -24,5 +24,5 @@ RUN gcc -o tools/encrypt tools/encrypt.c \
 
 EXPOSE 8000
 
-# create_all runs on startup (see app/main.py) — no manual DB step needed.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Run migrations, then serve on $PORT (Render provides it; defaults to 8000 locally).
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
