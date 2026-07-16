@@ -40,3 +40,7 @@ backend/README.md
 frontend/README.md
 backend/prompts/
 backend/.kiro/
+
+# Internal docs - publish only README.md (FUTURE_EXTENSION, DEPLOYMENT, etc. stay local)
+*.md
+!README.md
