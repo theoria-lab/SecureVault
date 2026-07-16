@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -91,6 +91,28 @@ class Settings(BaseSettings):
     STORAGE_BACKEND: str = "local"  # "local" (dev) | "s3" (not implemented yet)
     STORAGE_LOCAL_DIR: str = "storage/uploads"  # dev-only local upload dir
     STORAGE_UPLOAD_URL_TTL_SECONDS: int = 900  # upload-target expiry (15 min)
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _normalize_db_url(cls, v: str) -> str:
+        # Managed Postgres providers hand out postgres:// URLs; SQLAlchemy 2.x
+        # needs the driver-qualified scheme.
+        if v.startswith("postgres://"):
+            return "postgresql+psycopg2://" + v[len("postgres://") :]
+        if v.startswith("postgresql://"):
+            return "postgresql+psycopg2://" + v[len("postgresql://") :]
+        return v
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _normalize_db_url(cls, v: str) -> str:
+        # Managed Postgres providers hand out postgres:// URLs; SQLAlchemy 2.x
+        # needs the driver-qualified scheme.
+        if v.startswith("postgres://"):
+            return "postgresql+psycopg2://" + v[len("postgres://") :]
+        if v.startswith("postgresql://"):
+            return "postgresql+psycopg2://" + v[len("postgresql://") :]
+        return v
 
     @model_validator(mode="after")
     def _secrets_must_differ(self) -> "Settings":
