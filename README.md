@@ -22,8 +22,16 @@
 ---
 
 ## Overview
+SecureVault lets creators distribute software and digital assets under license. Every product is issued as an **encrypted artifact** unlocked by a **hardware-bound license key** with enforced usage limits. 
 
-SecureVault lets creators distribute software and digital assets under license. Every product is issued as an **encrypted artifact** unlocked by a **license key** with enforced usage limits, so buyers get controlled access and sellers keep control of their work. It ships with a buyer marketplace, a seller dashboard, a payments pipeline, fraud monitoring, and a full admin console — deployed and running end to end.
+It ships with a buyer marketplace, a seller dashboard, a payments pipeline, fraud monitoring, and a full admin console. Developed as a collaborative project, it emphasizes security, auditability, and seller control.
+
+## 🚀 Quick Start
+1. **Clone the repo:** `git clone https://github.com/theoria-lab/SecureVault/`
+2. **Environment:** Create a `.env` file using `.env.example` from backend.
+3. **Backend:** Navigate to `/backend`, install requirements, and run `uvicorn main:app --reload`.
+4. **Frontend:** Navigate to `/frontend`, install packages with `npm install`, and run `npm run dev`.
+5. **Database:** Ensure Docker is running for the PostgreSQL container.
 
 ## Features
 
@@ -43,6 +51,11 @@ SecureVault lets creators distribute software and digital assets under license. 
 - License **dispute lookup** with a complete, time-ordered audit trail.
 - Full oversight of every listing and issued key, with seller attribution.
 
+## 👥 Development Team
+- **[Tushar Aggarwal]** — Backend Infrastructure & Encryption Logic Architect
+- **[Devyanshu Rathore]** — Frontend Architecture & UI/UX Development
+- **[Tushar Sharma]** — Backend API Development & Database Integration
+
 ### 🔑 Licensing & security
 - Hardware-bound license keys with per-key decrypt limits.
 - JWT access/refresh authentication (refresh tokens as httpOnly cookies).
@@ -54,6 +67,12 @@ SecureVault lets creators distribute software and digital assets under license. 
 
 ### 🤖 Fraud monitoring
 - Anomaly detection on license-verification behavior (IsolationForest) with a threshold fallback.
+
+## 🤝 Collaboration & Contributions
+This is a collaborative project. Please follow these guidelines:
+- **Branching:** Use `feature/` or `fix/` prefixes for all new work.
+- **Pull Requests:** All PRs require review from at least one other team member before merging.
+- **Commits:** Follow semantic commit messages (e.g., `feat: add TOTP 2FA` or `fix: resolve payment webhook bug`).
 
 ## Tech stack
 
@@ -73,9 +92,10 @@ A **FastAPI** service exposes a typed, versioned API (auth, seller, buyer, licen
 
 ## Status
 
-**Live in production.** The web platform — marketplace, seller and admin consoles, payments, license issuance + verification, and fraud monitoring — is deployed and functional.
-
-On the roadmap (the DRM *enforcement* layer): production-grade **AES-GCM** encryption and a **desktop decryptor client** that unlocks licensed files on the buyer's device.
+### Roadmap
+- [ ] Production-grade **AES-GCM** encryption.
+- [ ] Desktop decryptor client for license unlocking.
+- [ ] Advanced analytics for seller dashboards.
 
 ---
 
